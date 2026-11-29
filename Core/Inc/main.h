@@ -57,6 +57,9 @@ void Error_Handler(void);
 /* USER CODE END EFP */
 
 /* Private defines -----------------------------------------------------------*/
+#define Register_Data_Pin GPIO_PIN_0
+#define Register_Data_GPIO_Port GPIOC
+#define Register_Data_EXTI_IRQn EXTI0_IRQn
 #define green_LED_Pin GPIO_PIN_1
 #define green_LED_GPIO_Port GPIOA
 #define red_LED_Pin GPIO_PIN_0
