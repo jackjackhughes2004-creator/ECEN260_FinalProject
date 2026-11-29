@@ -21,7 +21,7 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-
+#include <stdbool.h>
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -59,6 +59,10 @@ ADC_HandleTypeDef hadc1;
 I2C_HandleTypeDef hi2c1;
 
 /* USER CODE BEGIN PV */
+int password_index = 0, num_attempts = 0;
+int temporary_password[5];
+int current_password[5] = {1, 0, 1, 1, 0};
+bool saving_password = false, entering_password = false, locked = false, alarm = false;
 volatile uint8_t buttonPressed = 0;
 /* USER CODE END PV */
 
@@ -75,6 +79,9 @@ void CharLCD_Init();
 void CharLCD_Write_String(char *str);
 void CharLCD_Set_Cursor(uint8_t row, uint8_t column);
 void CharLCD_Clear(void);
+uint8_t potentiometer_decode();
+void Locked_Protocol(void);
+void Unlocked_Protocol(void);
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
@@ -114,7 +121,9 @@ int main(void)
   MX_ADC1_Init();
   MX_I2C1_Init();
   /* USER CODE BEGIN 2 */
-
+  CharLCD_Init(); // Initialize the LCD
+  CharLCD_Set_Cursor(0,0); // Set cursor to row 0, column 0
+  CharLCD_Write_String("STATUS:");
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -124,32 +133,26 @@ int main(void)
 	  if (buttonPressed){
 		  buttonPressed = 0;
 
-		  // Start the ADC
-		  HAL_ADC_Start(&hadc1);
+		  if (password_index < 5){
+			  temporary_password[password_index++] = potentiometer_decode();
+		  }
 
-		  // Wait for the analog-to-digital conversion to complete
-		  HAL_ADC_PollForConversion(&hadc1, HAL_MAX_DELAY);
+	      if (password_index >= 5){
+	    	  password_index = 0;
 
-		  // Read ADC value
-		  uint16_t knobStepNumber = HAL_ADC_GetValue(&hadc1);
+	          for (uint8_t i = 0; i < 5; i++){
+	        	  if (current_password[i] != temporary_password[i]){
+	              locked = false;
+	              break;
+	        	  }
+	          }
 
-		  HAL_GPIO_WritePin(green_LED_GPIO_Port, green_LED_Pin, GPIO_PIN_RESET);
-		  HAL_GPIO_WritePin(red_LED_GPIO_Port, red_LED_Pin, GPIO_PIN_RESET);
-
-		  CharLCD_Init(); // Initialize the LCD
-		  CharLCD_Set_Cursor(0,0); // Set cursor to row 0, column 0
-		  CharLCD_Write_String("STATUS:");
-
-		  if (knobStepNumber < 100){
-	       	  HAL_GPIO_WritePin(red_LED_GPIO_Port, red_LED_Pin, 1);
-	       	  CharLCD_Set_Cursor(0,7); // Set cursor to row 0, column 7
-	       	  CharLCD_Write_String("LOCKED");
-		  } else if (knobStepNumber > 4000){
-	      	  HAL_GPIO_WritePin(green_LED_GPIO_Port, green_LED_Pin, 1);
-	      	  CharLCD_Set_Cursor(0,7); // Set cursor to row 0, column 7
-	      	  CharLCD_Write_String("UNLOCKED");
+	          if (locked){
+	        	  Locked_Protocol();
+	          }else{
+	        	  Unlocked_Protocol();
+	          }
 	      }
-		  HAL_ADC_Stop(&hadc1);
 	  }
     /* USER CODE END WHILE */
 
@@ -379,8 +382,41 @@ static void MX_GPIO_Init(void)
 void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin){
 
 	if (GPIO_Pin == Register_Data_Pin){
-	    buttonPressed = 1;
+		buttonPressed = 1;
 	}
+}
+
+uint8_t potentiometer_decode(){
+	uint8_t key = 0;
+
+	HAL_ADC_Start(&hadc1);
+	HAL_ADC_PollForConversion(&hadc1, HAL_MAX_DELAY);
+	uint16_t knobStepNumber = HAL_ADC_GetValue(&hadc1);
+	HAL_ADC_Stop(&hadc1);
+
+	if (knobStepNumber > 2000){
+		key = 1;
+	}
+
+	return key;
+}
+
+void Locked_Protocol(){
+
+	HAL_GPIO_WritePin(green_LED_GPIO_Port, green_LED_Pin, GPIO_PIN_RESET);
+	HAL_GPIO_WritePin(red_LED_GPIO_Port, red_LED_Pin, GPIO_PIN_RESET);
+	HAL_GPIO_WritePin(red_LED_GPIO_Port, red_LED_Pin, 1);
+	CharLCD_Set_Cursor(0,7); // Set cursor to row 0, column 7
+	CharLCD_Write_String("LOCKED  ");
+}
+
+void Unlocked_Protocol(){
+
+	HAL_GPIO_WritePin(green_LED_GPIO_Port, green_LED_Pin, GPIO_PIN_RESET);
+	HAL_GPIO_WritePin(red_LED_GPIO_Port, red_LED_Pin, GPIO_PIN_RESET);
+	HAL_GPIO_WritePin(green_LED_GPIO_Port, green_LED_Pin, 1);
+	CharLCD_Set_Cursor(0,7); // Set cursor to row 0, column 7
+	CharLCD_Write_String("UNLOCKED");
 }
 
 /**
