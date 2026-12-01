@@ -62,8 +62,9 @@ I2C_HandleTypeDef hi2c1;
 int password_index = 0, num_attempts = 0;
 int temporary_password[5];
 int current_password[5] = {1, 0, 1, 1, 0};
-bool saving_password = false, entering_password = false, locked = false, alarm = false;
+bool locked = false, alarm = false, correct = true, lockdown = false;
 volatile uint8_t buttonPressed = 0;
+volatile unsigned long lastButtonPressTime;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -82,6 +83,8 @@ void CharLCD_Clear(void);
 uint8_t potentiometer_decode();
 void Locked_Protocol(void);
 void Unlocked_Protocol(void);
+void Lockdown_Protocol(void);
+void LED_Blink(GPIO_TypeDef* GPIOx, uint16_t GPIO_Pin);
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
@@ -124,6 +127,9 @@ int main(void)
   CharLCD_Init(); // Initialize the LCD
   CharLCD_Set_Cursor(0,0); // Set cursor to row 0, column 0
   CharLCD_Write_String("STATUS:");
+  Unlocked_Protocol();
+  lastButtonPressTime = HAL_GetTick(); // get current time in milliseconds
+  lockdown = false;
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -139,21 +145,40 @@ int main(void)
 
 	      if (password_index >= 5){
 	    	  password_index = 0;
+	    	  correct = true;
 
 	          for (uint8_t i = 0; i < 5; i++){
 	        	  if (current_password[i] != temporary_password[i]){
-	              locked = false;
-	              break;
+					  correct = false;
+					  break;
 	        	  }
 	          }
 
-	          if (locked){
+	          if (correct & !locked){
 	        	  Locked_Protocol();
-	          }else{
+	          }else if (correct & locked){
 	        	  Unlocked_Protocol();
+	          }else{
+
+	        	  num_attempts++; // Add an incorrect attempt to tracker
+
+	        	  if (num_attempts >= 3){
+	        		  Lockdown_Protocol();
+	        	  }else if (num_attempts == 2){
+	        		  HAL_GPIO_WritePin(yellow_LED_GPIO_Port, yellow_LED_Pin, 1);
+	        	  }else{
+	        		  LED_Blink(yellow_LED_GPIO_Port, yellow_LED_Pin);
+	        		  LED_Blink(yellow_LED_GPIO_Port, yellow_LED_Pin);
+	        		  LED_Blink(yellow_LED_GPIO_Port, yellow_LED_Pin);
+	        	  }
+
 	          }
 	      }
 	  }
+	  if (lockdown){
+		  HAL_GPIO_TogglePin(red_LED_GPIO_Port, red_LED_Pin); // Makes the red alarm LED blink
+		  HAL_Delay(250);
+      }
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
@@ -344,7 +369,10 @@ static void MX_GPIO_Init(void)
   __HAL_RCC_GPIOB_CLK_ENABLE();
 
   /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(green_LED_GPIO_Port, green_LED_Pin, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(blue_LED_GPIO_Port, blue_LED_Pin, GPIO_PIN_RESET);
+
+  /*Configure GPIO pin Output Level */
+  HAL_GPIO_WritePin(GPIOA, green_LED_Pin|yellow_LED_Pin|Board_LED_Pin, GPIO_PIN_RESET);
 
   /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(red_LED_GPIO_Port, red_LED_Pin, GPIO_PIN_RESET);
@@ -355,12 +383,19 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Pull = GPIO_PULLDOWN;
   HAL_GPIO_Init(Register_Data_GPIO_Port, &GPIO_InitStruct);
 
-  /*Configure GPIO pin : green_LED_Pin */
-  GPIO_InitStruct.Pin = green_LED_Pin;
+  /*Configure GPIO pin : blue_LED_Pin */
+  GPIO_InitStruct.Pin = blue_LED_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
-  HAL_GPIO_Init(green_LED_GPIO_Port, &GPIO_InitStruct);
+  HAL_GPIO_Init(blue_LED_GPIO_Port, &GPIO_InitStruct);
+
+  /*Configure GPIO pins : green_LED_Pin yellow_LED_Pin Board_LED_Pin */
+  GPIO_InitStruct.Pin = green_LED_Pin|yellow_LED_Pin|Board_LED_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
+  HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
 
   /*Configure GPIO pin : red_LED_Pin */
   GPIO_InitStruct.Pin = red_LED_Pin;
@@ -381,8 +416,24 @@ static void MX_GPIO_Init(void)
 /* USER CODE BEGIN 4 */
 void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin){
 
+	unsigned long timeRightNow = HAL_GetTick(); // get current time in milliseconds
+	unsigned long timeSinceLastButton = timeRightNow - lastButtonPressTime; // how long since last time
+
 	if (GPIO_Pin == Register_Data_Pin){
-		buttonPressed = 1;
+
+		HAL_GPIO_WritePin(Board_LED_GPIO_Port, Board_LED_Pin, 1); // Turns on the green LED on the board (AKA LED2)
+
+		// only count this one if it has been more than 100 ms since the last one
+		if (timeSinceLastButton > 100){
+
+			// toggle LED
+			buttonPressed = 1;
+
+		    // update time
+		    lastButtonPressTime = timeRightNow;
+		}
+		while (HAL_GPIO_ReadPin(Register_Data_GPIO_Port, Register_Data_Pin) == GPIO_PIN_SET);
+		HAL_GPIO_WritePin(Board_LED_GPIO_Port, Board_LED_Pin, 0); // Turns off the KEY_LED (LED2)
 	}
 }
 
@@ -403,20 +454,47 @@ uint8_t potentiometer_decode(){
 
 void Locked_Protocol(){
 
-	HAL_GPIO_WritePin(green_LED_GPIO_Port, green_LED_Pin, GPIO_PIN_RESET);
-	HAL_GPIO_WritePin(red_LED_GPIO_Port, red_LED_Pin, GPIO_PIN_RESET);
-	HAL_GPIO_WritePin(red_LED_GPIO_Port, red_LED_Pin, 1);
+	HAL_GPIO_WritePin(yellow_LED_GPIO_Port, yellow_LED_Pin, 0);
+	HAL_GPIO_WritePin(green_LED_GPIO_Port, green_LED_Pin, 0);
+	HAL_GPIO_WritePin(blue_LED_GPIO_Port, blue_LED_Pin, 0);
+	HAL_GPIO_WritePin(blue_LED_GPIO_Port, blue_LED_Pin, 1);
 	CharLCD_Set_Cursor(0,7); // Set cursor to row 0, column 7
-	CharLCD_Write_String("LOCKED  ");
+	CharLCD_Write_String("LOCKED   ");
+	locked = true;
+	num_attempts = 0;
 }
 
 void Unlocked_Protocol(){
 
-	HAL_GPIO_WritePin(green_LED_GPIO_Port, green_LED_Pin, GPIO_PIN_RESET);
-	HAL_GPIO_WritePin(red_LED_GPIO_Port, red_LED_Pin, GPIO_PIN_RESET);
+	HAL_GPIO_WritePin(yellow_LED_GPIO_Port, yellow_LED_Pin, 0);
+	HAL_GPIO_WritePin(green_LED_GPIO_Port, green_LED_Pin, 0);
+	HAL_GPIO_WritePin(blue_LED_GPIO_Port, blue_LED_Pin, 0);
 	HAL_GPIO_WritePin(green_LED_GPIO_Port, green_LED_Pin, 1);
 	CharLCD_Set_Cursor(0,7); // Set cursor to row 0, column 7
-	CharLCD_Write_String("UNLOCKED");
+	CharLCD_Write_String("UNLOCKED ");
+	locked = false;
+	num_attempts = 0;
+}
+
+void LED_Blink(GPIO_TypeDef* GPIOx, uint16_t GPIO_Pin){
+
+	HAL_GPIO_WritePin(GPIOx, GPIO_Pin, 1); // Makes the red alarm LED blink
+    HAL_Delay(250);
+    HAL_GPIO_WritePin(GPIOx, GPIO_Pin, 0); // Makes the red alarm LED blink
+    HAL_Delay(250);
+
+}
+
+void Lockdown_Protocol(){
+
+	HAL_NVIC_DisableIRQ(EXTI0_IRQn);
+	HAL_GPIO_WritePin(yellow_LED_GPIO_Port, yellow_LED_Pin, 0);
+	HAL_GPIO_WritePin(green_LED_GPIO_Port, green_LED_Pin, 0);
+	HAL_GPIO_WritePin(blue_LED_GPIO_Port, blue_LED_Pin, 0);
+	CharLCD_Set_Cursor(0,7); // Set cursor to row 0, column 7
+	CharLCD_Write_String("BREACH   ");
+	lockdown = true;
+
 }
 
 /**

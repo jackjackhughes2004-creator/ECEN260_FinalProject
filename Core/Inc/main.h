@@ -60,8 +60,14 @@ void Error_Handler(void);
 #define Register_Data_Pin GPIO_PIN_0
 #define Register_Data_GPIO_Port GPIOC
 #define Register_Data_EXTI_IRQn EXTI0_IRQn
+#define blue_LED_Pin GPIO_PIN_1
+#define blue_LED_GPIO_Port GPIOC
 #define green_LED_Pin GPIO_PIN_1
 #define green_LED_GPIO_Port GPIOA
+#define yellow_LED_Pin GPIO_PIN_4
+#define yellow_LED_GPIO_Port GPIOA
+#define Board_LED_Pin GPIO_PIN_5
+#define Board_LED_GPIO_Port GPIOA
 #define red_LED_Pin GPIO_PIN_0
 #define red_LED_GPIO_Port GPIOB
 #define TMS_Pin GPIO_PIN_13
