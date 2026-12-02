@@ -61,13 +61,15 @@ ADC_HandleTypeDef hadc1;
 
 I2C_HandleTypeDef hi2c1;
 
+TIM_HandleTypeDef htim16;
+
 UART_HandleTypeDef huart2;
 
 /* USER CODE BEGIN PV */
 int password_index = 0, num_attempts = 0;
 int temporary_password[5];
 int current_password[5] = {1, 0, 1, 1, 0};
-bool locked = false, alarm = false, correct = true, lockdown = false, override = false;
+bool locked = false, alarm = false, correct = true, lockdown = false, override = false, update_value = true;
 volatile uint8_t buttonPressed = 0;
 volatile unsigned long lastButtonPressTime;
 uint8_t from_putty[MAX_MESSAGE_SIZE] = {0}; // char array to store message received
@@ -82,6 +84,7 @@ static void MX_GPIO_Init(void);
 static void MX_ADC1_Init(void);
 static void MX_I2C1_Init(void);
 static void MX_USART2_UART_Init(void);
+static void MX_TIM16_Init(void);
 /* USER CODE BEGIN PFP */
 void CharLCD_Write_Nibble (uint8_t nibble, uint8_t dc);
 void CharLCD_Send_Cmd(uint8_t cmd);
@@ -96,6 +99,7 @@ void Unlocked_Protocol(void);
 void Lockdown_Protocol(void);
 void Lockdown_Overriden(void);
 void LED_Blink(GPIO_TypeDef* GPIOx, uint16_t GPIO_Pin);
+const char *Decode_To_String(uint8_t key);
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
@@ -135,16 +139,18 @@ int main(void)
   MX_ADC1_Init();
   MX_I2C1_Init();
   MX_USART2_UART_Init();
+  MX_TIM16_Init();
   /* USER CODE BEGIN 2 */
   CharLCD_Init(); // Initialize the LCD
   CharLCD_Set_Cursor(0,0); // Set cursor to row 0, column 0
   CharLCD_Write_String("STATUS:");
+  CharLCD_Set_Cursor(1,0); // Set cursor to row 1, column 0
+  CharLCD_Write_String("VALUE:");
   Unlocked_Protocol();
   lastButtonPressTime = HAL_GetTick(); // get current time in milliseconds
   lockdown = false;
-
-  // Start UART2 to receive interrupts
-  HAL_UART_Receive_IT(&huart2, &uart2_byte, 1); // put byte from UART2 in "uart2_byte"
+  HAL_TIM_Base_Start_IT(&htim16); // Start Timer16
+  HAL_UART_Receive_IT(&huart2, &uart2_byte, 1); // Start UART2 to receive interrupts
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -197,6 +203,35 @@ int main(void)
 	  if (override){
 		  override = false;
 		  Lockdown_Overriden();
+	  }
+	  if (update_value){
+		  uint8_t key = potentiometer_decode();
+		  CharLCD_Set_Cursor(1,6); // Set cursor to row 1, column 0
+		    switch (key){
+		        case 0:  CharLCD_Write_String("0");
+		        break;
+		        case 1:  CharLCD_Write_String("1");
+		        break;
+		        case 2:  CharLCD_Write_String("2");
+		        break;
+		        case 3:  CharLCD_Write_String("3");
+		        break;
+		        case 4:  CharLCD_Write_String("4");
+		        break;
+		        case 5:  CharLCD_Write_String("5");
+		        break;
+		        case 6:  CharLCD_Write_String("6");
+		        break;
+		        case 7:  CharLCD_Write_String("7");
+		        break;
+		        case 8:  CharLCD_Write_String("8");
+		        break;
+		        case 9:  CharLCD_Write_String("9");
+		        break;
+		        default: CharLCD_Write_String("Err");
+		        break;
+		    }
+		  update_value = false;
 	  }
     /* USER CODE END WHILE */
 
@@ -370,6 +405,38 @@ static void MX_I2C1_Init(void)
 }
 
 /**
+  * @brief TIM16 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_TIM16_Init(void)
+{
+
+  /* USER CODE BEGIN TIM16_Init 0 */
+
+  /* USER CODE END TIM16_Init 0 */
+
+  /* USER CODE BEGIN TIM16_Init 1 */
+
+  /* USER CODE END TIM16_Init 1 */
+  htim16.Instance = TIM16;
+  htim16.Init.Prescaler = 7999;
+  htim16.Init.CounterMode = TIM_COUNTERMODE_UP;
+  htim16.Init.Period = 999;
+  htim16.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
+  htim16.Init.RepetitionCounter = 0;
+  htim16.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
+  if (HAL_TIM_Base_Init(&htim16) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN TIM16_Init 2 */
+
+  /* USER CODE END TIM16_Init 2 */
+
+}
+
+/**
   * @brief USART2 Initialization Function
   * @param None
   * @retval None
@@ -499,12 +566,47 @@ uint8_t potentiometer_decode(){
 	uint16_t knobStepNumber = HAL_ADC_GetValue(&hadc1);
 	HAL_ADC_Stop(&hadc1);
 
-	if (knobStepNumber > 2000){
+	if (knobStepNumber < 64){
+		key = 0;
+	}else if(knobStepNumber < 560){
 		key = 1;
+	}else if(knobStepNumber < 1056){
+		key = 2;
+	}else if(knobStepNumber < 1552){
+		key = 3;
+	}else if(knobStepNumber < 2048){
+		key = 4;
+	}else if(knobStepNumber < 2544){
+		key = 5;
+	}else if(knobStepNumber < 3040){
+		key = 6;
+	}else if(knobStepNumber < 3536){
+		key = 7;
+	}else if(knobStepNumber < 4032){
+		key = 8;
+	}else if(knobStepNumber < 4096){
+		key = 9;
 	}
 
 	return key;
 }
+
+//const char *Decode_To_String(uint8_t key)
+//{
+//    switch (key) {
+//        case 0:  return "0";
+//        case 1:  return "1";
+//        case 2:  return "2";
+//        case 3:  return "3";
+//        case 4:  return "4";
+//        case 5:  return "5";
+//        case 6:  return "6";
+//        case 7:  return "7";
+//        case 8:  return "8";
+//        case 9:  return "9";
+//        default: return "Err";
+//    }
+//}
 
 void Locked_Protocol(){
 
@@ -597,6 +699,16 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart){
         HAL_UART_Receive_IT(&huart2, &uart2_byte, 1); //start next byte receive interrupt
 	}
 }
+
+void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim){
+
+	// Check which timer triggered this callback
+	// if the triggered timer was Timer 16
+	if (htim == &htim16){
+		update_value = true;
+	}
+}
+
 
 /**
  * @brief Write a 4-bit nibble to the LCD via I2C
