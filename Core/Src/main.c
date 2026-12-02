@@ -21,6 +21,7 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#include <string.h> // library for C strings
 #include <stdbool.h>
 /* USER CODE END Includes */
 
@@ -51,6 +52,8 @@
 #define D5_BIT 5 // Data 5 bit
 #define D6_BIT 6 // Data 6 bit
 #define D7_BIT 7 // Data 7 bit
+#define UART_DELAY 100 // wait max of 100 ms between frames in message
+#define MAX_MESSAGE_SIZE 100 // 100 characters maximum message size
 /* USER CODE END PM */
 
 /* Private variables ---------------------------------------------------------*/
@@ -58,13 +61,19 @@ ADC_HandleTypeDef hadc1;
 
 I2C_HandleTypeDef hi2c1;
 
+UART_HandleTypeDef huart2;
+
 /* USER CODE BEGIN PV */
 int password_index = 0, num_attempts = 0;
 int temporary_password[5];
 int current_password[5] = {1, 0, 1, 1, 0};
-bool locked = false, alarm = false, correct = true, lockdown = false;
+bool locked = false, alarm = false, correct = true, lockdown = false, override = false;
 volatile uint8_t buttonPressed = 0;
 volatile unsigned long lastButtonPressTime;
+uint8_t from_putty[MAX_MESSAGE_SIZE] = {0}; // char array to store message received
+uint8_t to_putty[MAX_MESSAGE_SIZE] = {0}; // char array to store response message
+uint8_t uart2_byte; // byte received from UART2
+uint8_t buffer_position = 0; // how many bytes received so far in message
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -72,6 +81,7 @@ void SystemClock_Config(void);
 static void MX_GPIO_Init(void);
 static void MX_ADC1_Init(void);
 static void MX_I2C1_Init(void);
+static void MX_USART2_UART_Init(void);
 /* USER CODE BEGIN PFP */
 void CharLCD_Write_Nibble (uint8_t nibble, uint8_t dc);
 void CharLCD_Send_Cmd(uint8_t cmd);
@@ -84,6 +94,7 @@ uint8_t potentiometer_decode();
 void Locked_Protocol(void);
 void Unlocked_Protocol(void);
 void Lockdown_Protocol(void);
+void Lockdown_Overriden(void);
 void LED_Blink(GPIO_TypeDef* GPIOx, uint16_t GPIO_Pin);
 /* USER CODE END PFP */
 
@@ -123,6 +134,7 @@ int main(void)
   MX_GPIO_Init();
   MX_ADC1_Init();
   MX_I2C1_Init();
+  MX_USART2_UART_Init();
   /* USER CODE BEGIN 2 */
   CharLCD_Init(); // Initialize the LCD
   CharLCD_Set_Cursor(0,0); // Set cursor to row 0, column 0
@@ -130,6 +142,9 @@ int main(void)
   Unlocked_Protocol();
   lastButtonPressTime = HAL_GetTick(); // get current time in milliseconds
   lockdown = false;
+
+  // Start UART2 to receive interrupts
+  HAL_UART_Receive_IT(&huart2, &uart2_byte, 1); // put byte from UART2 in "uart2_byte"
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -179,6 +194,10 @@ int main(void)
 		  HAL_GPIO_TogglePin(red_LED_GPIO_Port, red_LED_Pin); // Makes the red alarm LED blink
 		  HAL_Delay(250);
       }
+	  if (override){
+		  override = false;
+		  Lockdown_Overriden();
+	  }
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
@@ -351,6 +370,41 @@ static void MX_I2C1_Init(void)
 }
 
 /**
+  * @brief USART2 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_USART2_UART_Init(void)
+{
+
+  /* USER CODE BEGIN USART2_Init 0 */
+
+  /* USER CODE END USART2_Init 0 */
+
+  /* USER CODE BEGIN USART2_Init 1 */
+
+  /* USER CODE END USART2_Init 1 */
+  huart2.Instance = USART2;
+  huart2.Init.BaudRate = 9600;
+  huart2.Init.WordLength = UART_WORDLENGTH_8B;
+  huart2.Init.StopBits = UART_STOPBITS_1;
+  huart2.Init.Parity = UART_PARITY_NONE;
+  huart2.Init.Mode = UART_MODE_TX_RX;
+  huart2.Init.HwFlowCtl = UART_HWCONTROL_NONE;
+  huart2.Init.OverSampling = UART_OVERSAMPLING_16;
+  huart2.Init.OneBitSampling = UART_ONE_BIT_SAMPLE_DISABLE;
+  huart2.AdvancedInit.AdvFeatureInit = UART_ADVFEATURE_NO_INIT;
+  if (HAL_UART_Init(&huart2) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN USART2_Init 2 */
+
+  /* USER CODE END USART2_Init 2 */
+
+}
+
+/**
   * @brief GPIO Initialization Function
   * @param None
   * @retval None
@@ -466,6 +520,7 @@ void Locked_Protocol(){
 
 void Unlocked_Protocol(){
 
+	HAL_GPIO_WritePin(red_LED_GPIO_Port, red_LED_Pin, 0);
 	HAL_GPIO_WritePin(yellow_LED_GPIO_Port, yellow_LED_Pin, 0);
 	HAL_GPIO_WritePin(green_LED_GPIO_Port, green_LED_Pin, 0);
 	HAL_GPIO_WritePin(blue_LED_GPIO_Port, blue_LED_Pin, 0);
@@ -494,7 +549,53 @@ void Lockdown_Protocol(){
 	CharLCD_Set_Cursor(0,7); // Set cursor to row 0, column 7
 	CharLCD_Write_String("BREACH   ");
 	lockdown = true;
+	strncpy((char*)to_putty, "System Locked Down\n\r", MAX_MESSAGE_SIZE);
+	HAL_UART_Transmit(&huart2, to_putty, strlen((char*)to_putty), UART_DELAY);
+	memset(to_putty,  0, sizeof(to_putty));
+	memset(from_putty,  0, sizeof(from_putty));    			// Clears buffer and resets index for puTTY
+	buffer_position = 0;
 
+}
+
+void Lockdown_Overriden(){
+
+	lockdown = false;
+	Unlocked_Protocol();
+
+	__HAL_GPIO_EXTI_CLEAR_IT(Register_Data_Pin);
+	HAL_NVIC_ClearPendingIRQ(EXTI0_IRQn);
+	HAL_NVIC_EnableIRQ(EXTI0_IRQn);
+}
+
+void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart){
+
+	// Check if byte received was on UART2 (from laptop)
+	if (huart == &huart2){
+
+        // If uart2_byte isn't \r, \n, or \0, it means the message isn't over yet
+        if ((uart2_byte != '\r') && (uart2_byte != '\n') && (uart2_byte != '\0')){
+
+            // Add uart2_byte to the message
+            from_putty[buffer_position] = uart2_byte;
+            buffer_position++;
+
+        } else {
+        	if (strcmp((char*)from_putty, "OVERRIDE") == 0){
+        		override = true;
+        		strncpy((char*)to_putty, "Lockdown Protocol Overridden \n\r", MAX_MESSAGE_SIZE);
+        	}else{
+        		strncpy((char*)to_putty, "Task Unrecognized\n\r", MAX_MESSAGE_SIZE);
+        	}
+
+        	HAL_UART_Transmit(&huart2, to_putty, strlen((char*)to_putty), UART_DELAY);
+
+        	memset(to_putty,  0, sizeof(to_putty));
+        	memset(from_putty,  0, sizeof(from_putty));    			// Clears buffer and resets index for puTTY
+        	buffer_position = 0;
+        }
+        // Restart UART2's receive interrupt to wait for next byte from laptop
+        HAL_UART_Receive_IT(&huart2, &uart2_byte, 1); //start next byte receive interrupt
+	}
 }
 
 /**
