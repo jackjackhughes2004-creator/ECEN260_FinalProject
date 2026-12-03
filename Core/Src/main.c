@@ -68,10 +68,12 @@ UART_HandleTypeDef huart2;
 /* USER CODE BEGIN PV */
 int password_index = 0, num_attempts = 0;
 int temporary_password[5];
-int current_password[5] = {5, 3, 2, 2, 6};
-bool locked = false, correct = true, lockdown = false, override = false, update = true, show_password = true, reset = false;
+int current_password[5] = {1, 1, 1, 1, 1};
+bool locked = false, correct = true, lockdown = false, override = false, update = true, show_password = true;
+bool reset_system = false, reset_password = true;
 volatile uint8_t buttonPressed = 0;
 volatile unsigned long lastButtonPressTime;
+uint32_t lastLedBlink;
 uint8_t from_putty[MAX_MESSAGE_SIZE] = {0}; // char array to store message received
 uint8_t to_putty[MAX_MESSAGE_SIZE] = {0}; // char array to store response message
 uint8_t uart2_byte; // byte received from UART2
@@ -98,7 +100,7 @@ void Locked_Protocol(void);
 void Unlocked_Protocol(void);
 void Lockdown_Protocol(void);
 void Lockdown_Overriden(void);
-void LED_Blink(GPIO_TypeDef* GPIOx, uint16_t GPIO_Pin);
+void LED_Blink(GPIO_TypeDef* GPIOx, uint16_t GPIO_Pin, uint32_t time);
 void Decode_Print(uint8_t key);
 /* USER CODE END PFP */
 
@@ -145,10 +147,9 @@ int main(void)
   CharLCD_Set_Cursor(0,0); // Set cursor to row 0, column 0
   CharLCD_Write_String("STATUS:");
   CharLCD_Set_Cursor(1,0); // Set cursor to row 1, column 0
-  CharLCD_Write_String("#");
-  CharLCD_Set_Cursor(1,3); // Set cursor to row 1, column 3
-  CharLCD_Write_String("ENTERED:");
-  Unlocked_Protocol();
+  CharLCD_Write_String("PASSWORD:");
+  CharLCD_Set_Cursor(1,14); // Set cursor to row 1, column 3
+  CharLCD_Write_String("|");
   lastButtonPressTime = HAL_GetTick(); // get current time in milliseconds
   lockdown = false;
   HAL_TIM_Base_Start_IT(&htim16); // Start Timer16
@@ -163,13 +164,13 @@ int main(void)
 		  buttonPressed = 0;
 
 		  if (potentiometer_decode() == 0){
-			  reset = true;
+			  reset_system = true;
 		  }else{
 			  if(show_password){
-				  CharLCD_Set_Cursor(1,11+password_index); // Set cursor to row 1, column 0
+				  CharLCD_Set_Cursor(1,9+password_index); // Set cursor to row 1, column 0
 				  Decode_Print(potentiometer_decode());
 			  }else{
-				  CharLCD_Set_Cursor(1,11+password_index); // Set cursor to row 1, column 11
+				  CharLCD_Set_Cursor(1,9+password_index); // Set cursor to row 1, column 9
 				  CharLCD_Write_String("*");
 			  }
 
@@ -178,61 +179,81 @@ int main(void)
 			  }
 
 		      if (password_index >= 5){
-		    	  password_index = 0;
-		    	  correct = true;
 
-		          for (uint8_t i = 0; i < 5; i++){
-		        	  if (current_password[i] != temporary_password[i]){
-						  correct = false;
-						  break;
-		        	  }
-		          }
+		    	  if(reset_password){
+		    		  // Store new password
+		    		  for (int i = 0; i < 5; i++){
+		    			  current_password[i] = temporary_password[i];
+		    		  }
+		    		  reset_password = false;
+		    		  HAL_GPIO_WritePin(blue_LED_GPIO_Port, blue_LED_Pin, 0);
+		    		  CharLCD_Set_Cursor(0,7); // Set cursor to row 0, column 7
+		    		  CharLCD_Write_String("SET     ");
+		    	  }else{
+		    		  correct = true;
 
-		          if (correct & !locked){
-		        	  Locked_Protocol();
-		        	  HAL_Delay(500);
-		          }else if (correct & locked){
-		        	  Unlocked_Protocol();
-		        	  HAL_Delay(500);
-		          }else{
+		    		  for (int i = 0; i < 5; i++){
+		    			  if (current_password[i] != temporary_password[i]){
+		    				  correct = false;
+		    				  break;
+		    			  }
+		    		  }
 
-		        	  num_attempts++; // Add an incorrect attempt to tracker
+		    		  if (correct & !locked){
+		    			  Locked_Protocol();
+		    		  }else if (correct & locked){
+		    			  Unlocked_Protocol();
+		    		  }else{
 
-		        	  if (num_attempts >= 3){
-		        		  Lockdown_Protocol();
-		        	  }else if (num_attempts == 2){
-		        		  HAL_GPIO_WritePin(yellow_LED_GPIO_Port, yellow_LED_Pin, 1);
-		        		  HAL_Delay(500);
-		        	  }else{
-		        		  LED_Blink(yellow_LED_GPIO_Port, yellow_LED_Pin);
-		        		  LED_Blink(yellow_LED_GPIO_Port, yellow_LED_Pin);
-		        		  LED_Blink(yellow_LED_GPIO_Port, yellow_LED_Pin);
-		        	  }
+		    			  num_attempts++; // Add an incorrect attempt to tracker
 
-		          }
-		          CharLCD_Set_Cursor(1,11);
-		    	  CharLCD_Write_String("     ");
+		    			  if (num_attempts >= 3){
+		    				  Lockdown_Protocol();
+		    			  }else if (num_attempts == 2){
+		    				  HAL_GPIO_WritePin(yellow_LED_GPIO_Port, yellow_LED_Pin, 1);
+		    			  }else{
+		    				  HAL_GPIO_WritePin(yellow_LED_GPIO_Port, yellow_LED_Pin, 1);
+		    				  HAL_Delay(250);
+		    				  HAL_GPIO_WritePin(yellow_LED_GPIO_Port, yellow_LED_Pin, 0);
+		    				  HAL_Delay(250);
+		    				  HAL_GPIO_WritePin(yellow_LED_GPIO_Port, yellow_LED_Pin, 1);
+		    				  HAL_Delay(250);
+		    				  HAL_GPIO_WritePin(yellow_LED_GPIO_Port, yellow_LED_Pin, 0);
+		    				  HAL_Delay(250);
+		    				  HAL_GPIO_WritePin(yellow_LED_GPIO_Port, yellow_LED_Pin, 1);
+		    				  HAL_Delay(250);
+		    				  HAL_GPIO_WritePin(yellow_LED_GPIO_Port, yellow_LED_Pin, 0);
+		    			  }
+
+		    		  }
+		    	  }
+		    	  HAL_Delay(500);
+		    	  reset_system = true;
 		      }
 		  }
 	  }
 	  if (lockdown){
-		  HAL_GPIO_TogglePin(red_LED_GPIO_Port, red_LED_Pin); // Makes the red alarm LED blink
-		  HAL_Delay(250);
+		  LED_Blink(blue_LED_GPIO_Port, blue_LED_Pin, 250);
       }
 	  if (override){
 		  override = false;
 		  Lockdown_Overriden();
 	  }
 	  if (update){
-		  CharLCD_Set_Cursor(1,1); // Set cursor to row 1, column 0
+		  CharLCD_Set_Cursor(1,15); // Set cursor to row 1, column 0
 		  Decode_Print(potentiometer_decode());
 		  update = false;
 	  }
-	  if (reset){
-		  reset = false;
+	  if (reset_system){
+		  reset_system = false;
 		  password_index = 0;
-		  CharLCD_Set_Cursor(1,11);
+		  CharLCD_Set_Cursor(1,9);
 		  CharLCD_Write_String("     ");
+	  }
+	  if (reset_password){
+		  CharLCD_Set_Cursor(0,7); // Set cursor to row 0, column 7
+		  CharLCD_Write_String("UNSET   ");
+		  LED_Blink(blue_LED_GPIO_Port, blue_LED_Pin, 500);
 	  }
     /* USER CODE END WHILE */
 
@@ -645,12 +666,14 @@ void Unlocked_Protocol(){
 	num_attempts = 0;
 }
 
-void LED_Blink(GPIO_TypeDef* GPIOx, uint16_t GPIO_Pin){
+void LED_Blink(GPIO_TypeDef* GPIOx, uint16_t GPIO_Pin, uint32_t time){
 
-	HAL_GPIO_WritePin(GPIOx, GPIO_Pin, 1); // Makes the red alarm LED blink
-    HAL_Delay(250);
-    HAL_GPIO_WritePin(GPIOx, GPIO_Pin, 0); // Makes the red alarm LED blink
-    HAL_Delay(250);
+	uint32_t timeRightNow = HAL_GetTick(); // get current time in milliseconds
+
+	if ((timeRightNow - lastLedBlink) > time){
+		HAL_GPIO_TogglePin(GPIOx, GPIO_Pin); // Makes the red alarm LED blink
+		lastLedBlink = timeRightNow;
+	}
 
 }
 
@@ -676,7 +699,7 @@ void Lockdown_Overriden(){
 	lockdown = false;
 	Unlocked_Protocol();
 
-	reset = true;
+	reset_system = true;
 
 	__HAL_GPIO_EXTI_CLEAR_IT(Register_Data_Pin);
 	HAL_NVIC_ClearPendingIRQ(EXTI0_IRQn);
@@ -701,11 +724,11 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart){
         		strncpy((char*)to_putty, "Lockdown Protocol Overridden \n\r", MAX_MESSAGE_SIZE);
         	}else if(strcmp((char*)from_putty, "HIDE_PASSWORD") == 0){
         		show_password = false;
-        		reset = true;
+        		reset_system = true;
         		strncpy((char*)to_putty, "Password Hidden \n\r", MAX_MESSAGE_SIZE);
         	}else if(strcmp((char*)from_putty, "SHOW_PASSWORD") == 0){
         		show_password = true;
-        		reset = true;
+        		reset_system = true;
         		strncpy((char*)to_putty, "Password Shown \n\r", MAX_MESSAGE_SIZE);
         	}else{
         		strncpy((char*)to_putty, "Task Unrecognized \n\r", MAX_MESSAGE_SIZE);
