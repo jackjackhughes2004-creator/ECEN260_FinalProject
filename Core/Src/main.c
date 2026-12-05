@@ -73,7 +73,7 @@ int password_index = 0, num_attempts = 0;
 int temporary_password[5];
 int current_password[5] = {1, 1, 1, 1, 1};
 volatile bool locked = false, correct = true, lockdown = false, override = false, update = true, show_password = true;
-volatile bool set_system = false, reset_password = true, changed = true, awaiting_admin = false;
+volatile bool set_system = false, reset_password = true, changed = true, awaiting_admin = false, load_password = false;
 volatile uint8_t buttonPressed = 0;
 volatile unsigned long lastButtonPressTime;
 uint32_t lastLedBlink;
@@ -189,7 +189,7 @@ int main(void)
 		    			  current_password[i] = temporary_password[i];
 		    		  }
 		    		  reset_password = false;
-		    		  HAL_GPIO_WritePin(blue_LED_GPIO_Port, blue_LED_Pin, 0);
+		    		  HAL_GPIO_WritePin(white_LED_GPIO_Port, white_LED_Pin, 1);
 		    		  CharLCD_Set_Cursor(0,7); // Set cursor to row 0, column 7
 		    		  CharLCD_Write_String("SET     ");
 		    	  }else{
@@ -261,7 +261,23 @@ int main(void)
 			  CharLCD_Set_Cursor(0,7); // Set cursor to row 0, column 7
 			  CharLCD_Write_String("UNSET   ");
 		  }
-		  LED_Blink(blue_LED_GPIO_Port, blue_LED_Pin, 500);
+		  LED_Blink(white_LED_GPIO_Port, white_LED_Pin, 500);
+	  }
+	  if (show_password){
+		  if (load_password){
+			  load_password = false;
+			  CharLCD_Set_Cursor(1,9); // Set cursor to row 1, column 0
+			  for (int i = 0; i < password_index; i++){
+				  Decode_Print(temporary_password[i]);
+			  }
+		  }
+	  }else{
+		  if (load_password){
+			  CharLCD_Set_Cursor(1,9); // Set cursor to row 1, column 0
+			  for (int i = 0; i < password_index; i++){
+				  CharLCD_Write_String("*");
+			  }
+		  }
 	  }
     /* USER CODE END WHILE */
 
@@ -523,7 +539,8 @@ static void MX_GPIO_Init(void)
   HAL_GPIO_WritePin(blue_LED_GPIO_Port, blue_LED_Pin, GPIO_PIN_RESET);
 
   /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(GPIOA, green_LED_Pin|yellow_LED_Pin|Board_LED_Pin, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(GPIOA, green_LED_Pin|yellow_LED_Pin|Board_LED_Pin|white_LED_Pin
+                          |buzzer_Pin, GPIO_PIN_RESET);
 
   /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(red_LED_GPIO_Port, red_LED_Pin, GPIO_PIN_RESET);
@@ -541,8 +558,10 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
   HAL_GPIO_Init(blue_LED_GPIO_Port, &GPIO_InitStruct);
 
-  /*Configure GPIO pins : green_LED_Pin yellow_LED_Pin Board_LED_Pin */
-  GPIO_InitStruct.Pin = green_LED_Pin|yellow_LED_Pin|Board_LED_Pin;
+  /*Configure GPIO pins : green_LED_Pin yellow_LED_Pin Board_LED_Pin white_LED_Pin
+                           buzzer_Pin */
+  GPIO_InitStruct.Pin = green_LED_Pin|yellow_LED_Pin|Board_LED_Pin|white_LED_Pin
+                          |buzzer_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
@@ -618,55 +637,41 @@ uint8_t potentiometer_decode(){
 
 void Decode_Print(uint8_t key)
 {
-	    switch (key){
-	        case 0:  CharLCD_Write_String("0");
-	        break;
-	        case 1:  CharLCD_Write_String("1");
-	        break;
-	        case 2:  CharLCD_Write_String("2");
-	        break;
-	        case 3:  CharLCD_Write_String("3");
-	        break;
-	        case 4:  CharLCD_Write_String("4");
-	        break;
-	        case 5:  CharLCD_Write_String("5");
-	        break;
-	        case 6:  CharLCD_Write_String("6");
-	        break;
-	        case 7:  CharLCD_Write_String("7");
-	        break;
-	        case 8:  CharLCD_Write_String("8");
-	        break;
-	        case 9:  CharLCD_Write_String("9");
-	        break;
-	        default: CharLCD_Write_String("Err");
-	        break;
-	    }
+	int8_t letter = key + 0x30;
+	CharLCD_Send_Data(letter);
 }
 
 void Locked_Protocol(){
 
 	HAL_GPIO_WritePin(yellow_LED_GPIO_Port, yellow_LED_Pin, 0);
 	HAL_GPIO_WritePin(green_LED_GPIO_Port, green_LED_Pin, 0);
-	HAL_GPIO_WritePin(blue_LED_GPIO_Port, blue_LED_Pin, 0);
 	HAL_GPIO_WritePin(blue_LED_GPIO_Port, blue_LED_Pin, 1);
 	CharLCD_Set_Cursor(0,7); // Set cursor to row 0, column 7
 	CharLCD_Write_String("LOCKED   ");
 	locked = true;
 	num_attempts = 0;
+	HAL_GPIO_WritePin(buzzer_GPIO_Port, buzzer_Pin, 1);
+	HAL_Delay(75);
+	HAL_GPIO_WritePin(buzzer_GPIO_Port, buzzer_Pin, 0);
+	HAL_Delay(25);
+	HAL_GPIO_WritePin(buzzer_GPIO_Port, buzzer_Pin, 1);
+	HAL_Delay(50);
+	HAL_GPIO_WritePin(buzzer_GPIO_Port, buzzer_Pin, 0);
 }
 
 void Unlocked_Protocol(){
 
-	HAL_GPIO_WritePin(red_LED_GPIO_Port, red_LED_Pin, 0);
+	HAL_GPIO_WritePin(buzzer_GPIO_Port, buzzer_Pin, 0);
 	HAL_GPIO_WritePin(yellow_LED_GPIO_Port, yellow_LED_Pin, 0);
-	HAL_GPIO_WritePin(green_LED_GPIO_Port, green_LED_Pin, 0);
 	HAL_GPIO_WritePin(blue_LED_GPIO_Port, blue_LED_Pin, 0);
 	HAL_GPIO_WritePin(green_LED_GPIO_Port, green_LED_Pin, 1);
 	CharLCD_Set_Cursor(0,7); // Set cursor to row 0, column 7
 	CharLCD_Write_String("UNLOCKED ");
 	locked = false;
 	num_attempts = 0;
+	HAL_GPIO_WritePin(buzzer_GPIO_Port, buzzer_Pin, 1);
+	HAL_Delay(250);
+	HAL_GPIO_WritePin(buzzer_GPIO_Port, buzzer_Pin, 0);
 }
 
 void LED_Blink(GPIO_TypeDef* GPIOx, uint16_t GPIO_Pin, uint32_t time){
@@ -756,11 +761,11 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart){
 				strncpy((char*)to_putty, "Lockdown Protocol Overridden \n\r", MAX_MESSAGE_SIZE);
 			}else if(strcmp((char*)from_putty, "HIDE_PASSWORD") == 0){
 				show_password = false;
-				set_system = true;
+				load_password = true;
 				strncpy((char*)to_putty, "Password Hidden \n\r", MAX_MESSAGE_SIZE);
 			}else if(strcmp((char*)from_putty, "SHOW_PASSWORD") == 0){
 				show_password = true;
-				set_system = true;
+				load_password = true;
 				strncpy((char*)to_putty, "Password Shown \n\r", MAX_MESSAGE_SIZE);
 			}else if(strcmp((char*)from_putty, "RESET_PASSWORD_U") == 0){
 				changed = true;

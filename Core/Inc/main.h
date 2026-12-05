@@ -70,6 +70,10 @@ void Error_Handler(void);
 #define Board_LED_GPIO_Port GPIOA
 #define red_LED_Pin GPIO_PIN_0
 #define red_LED_GPIO_Port GPIOB
+#define white_LED_Pin GPIO_PIN_8
+#define white_LED_GPIO_Port GPIOA
+#define buzzer_Pin GPIO_PIN_9
+#define buzzer_GPIO_Port GPIOA
 #define TMS_Pin GPIO_PIN_13
 #define TMS_GPIO_Port GPIOA
 #define TCK_Pin GPIO_PIN_14
