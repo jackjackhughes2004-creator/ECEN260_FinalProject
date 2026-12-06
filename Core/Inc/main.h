@@ -70,16 +70,19 @@ void Error_Handler(void);
 #define Board_LED_GPIO_Port GPIOA
 #define red_LED_Pin GPIO_PIN_0
 #define red_LED_GPIO_Port GPIOB
+#define toggle_password_Pin GPIO_PIN_7
+#define toggle_password_GPIO_Port GPIOC
+#define toggle_password_EXTI_IRQn EXTI9_5_IRQn
 #define white_LED_Pin GPIO_PIN_8
 #define white_LED_GPIO_Port GPIOA
-#define buzzer_Pin GPIO_PIN_9
-#define buzzer_GPIO_Port GPIOA
 #define TMS_Pin GPIO_PIN_13
 #define TMS_GPIO_Port GPIOA
 #define TCK_Pin GPIO_PIN_14
 #define TCK_GPIO_Port GPIOA
 #define SWO_Pin GPIO_PIN_3
 #define SWO_GPIO_Port GPIOB
+#define buzzer_Pin GPIO_PIN_6
+#define buzzer_GPIO_Port GPIOB
 
 /* USER CODE BEGIN Private defines */
 

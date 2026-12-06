@@ -69,11 +69,12 @@ TIM_HandleTypeDef htim16;
 UART_HandleTypeDef huart2;
 
 /* USER CODE BEGIN PV */
-int password_index = 0, num_attempts = 0;
+volatile int password_index = 0, num_attempts = 0, allowed_attempts = 3, blinks = 0;
 int temporary_password[5];
 int current_password[5] = {1, 1, 1, 1, 1};
 volatile bool locked = false, correct = true, lockdown = false, override = false, update = true, show_password = true;
-volatile bool set_system = false, reset_password = true, changed = true, awaiting_admin = false, load_password = false;
+volatile bool set_system = false, reset_password_u = true, changed = true, awaiting_admin = false, load_password = false;
+volatile bool reset_password_a = false, change_attempts = false;
 volatile uint8_t buttonPressed = 0;
 volatile unsigned long lastButtonPressTime;
 uint32_t lastLedBlink;
@@ -156,6 +157,7 @@ int main(void)
   lastButtonPressTime = HAL_GetTick(); // get current time in milliseconds
   HAL_TIM_Base_Start_IT(&htim16); // Start Timer16
   HAL_UART_Receive_IT(&huart2, (uint8_t*)&uart2_byte, 1); // Start UART2 to receive interrupts
+  blinks = allowed_attempts;
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -183,12 +185,12 @@ int main(void)
 
 		      if (password_index >= 5){
 
-		    	  if(reset_password){
+		    	  if(reset_password_u){
 		    		  // Store new password
 		    		  for (int i = 0; i < 5; i++){
 		    			  current_password[i] = temporary_password[i];
 		    		  }
-		    		  reset_password = false;
+		    		  reset_password_u = false;
 		    		  HAL_GPIO_WritePin(white_LED_GPIO_Port, white_LED_Pin, 1);
 		    		  CharLCD_Set_Cursor(0,7); // Set cursor to row 0, column 7
 		    		  CharLCD_Write_String("SET     ");
@@ -210,23 +212,18 @@ int main(void)
 
 		    			  num_attempts++; // Add an incorrect attempt to tracker
 
-		    			  if (num_attempts >= 3){
+		    			  if (num_attempts >= allowed_attempts){
 		    				  Lockdown_Protocol();
-		    			  }else if (num_attempts == 2){
+		    			  }else if (num_attempts == (allowed_attempts - 1)){
 		    				  HAL_GPIO_WritePin(yellow_LED_GPIO_Port, yellow_LED_Pin, 1);
-		    				  HAL_Delay(500);
 		    			  }else{
-		    				  HAL_GPIO_WritePin(yellow_LED_GPIO_Port, yellow_LED_Pin, 1);
-		    				  HAL_Delay(100);
-		    				  HAL_GPIO_WritePin(yellow_LED_GPIO_Port, yellow_LED_Pin, 0);
-		    				  HAL_Delay(100);
-		    				  HAL_GPIO_WritePin(yellow_LED_GPIO_Port, yellow_LED_Pin, 1);
-		    				  HAL_Delay(100);
-		    				  HAL_GPIO_WritePin(yellow_LED_GPIO_Port, yellow_LED_Pin, 0);
-		    				  HAL_Delay(100);
-		    				  HAL_GPIO_WritePin(yellow_LED_GPIO_Port, yellow_LED_Pin, 1);
-		    				  HAL_Delay(100);
-		    				  HAL_GPIO_WritePin(yellow_LED_GPIO_Port, yellow_LED_Pin, 0);
+		    				  blinks = 0;
+//		    				  for (int i = 0; i < allowed_attempts; i++){
+//		    					  HAL_GPIO_WritePin(yellow_LED_GPIO_Port, yellow_LED_Pin, 1);
+//		    					  HAL_Delay(100);
+//		    					  HAL_GPIO_WritePin(yellow_LED_GPIO_Port, yellow_LED_Pin, 0);
+//		    					  HAL_Delay(100);
+//		    				  }
 		    			  }
 
 		    		  }
@@ -236,8 +233,11 @@ int main(void)
 		      }
 		  }
 	  }
+  	  if (blinks < (allowed_attempts - num_attempts) * 2){
+  		  LED_Blink(yellow_LED_GPIO_Port, yellow_LED_Pin, 200);
+  	  }
 	  if (lockdown){
-		  LED_Blink(red_LED_GPIO_Port, red_LED_Pin, 250);
+		  LED_Blink(GPIOB, red_LED_Pin | buzzer_Pin, 250);
       }
 	  if (override){
 		  override = false;
@@ -254,14 +254,22 @@ int main(void)
 		  CharLCD_Set_Cursor(1,9);
 		  CharLCD_Write_String("     ");
 	  }
-	  if (reset_password | awaiting_admin){
+	  if (reset_password_u | reset_password_a){
 		  if(changed){
 			  changed = false;
+			  set_system = true;
 			  Unlocked_Protocol();
 			  CharLCD_Set_Cursor(0,7); // Set cursor to row 0, column 7
 			  CharLCD_Write_String("UNSET   ");
 		  }
 		  LED_Blink(white_LED_GPIO_Port, white_LED_Pin, 500);
+	  }else if(!reset_password_a){
+		  if(changed){
+			  changed = false;
+			  HAL_GPIO_WritePin(white_LED_GPIO_Port, white_LED_Pin, 1);
+			  CharLCD_Set_Cursor(0,7); // Set cursor to row 0, column 7
+			  CharLCD_Write_String("SET     ");
+		  }
 	  }
 	  if (show_password){
 		  if (load_password){
@@ -539,17 +547,16 @@ static void MX_GPIO_Init(void)
   HAL_GPIO_WritePin(blue_LED_GPIO_Port, blue_LED_Pin, GPIO_PIN_RESET);
 
   /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(GPIOA, green_LED_Pin|yellow_LED_Pin|Board_LED_Pin|white_LED_Pin
-                          |buzzer_Pin, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(GPIOA, green_LED_Pin|yellow_LED_Pin|Board_LED_Pin|white_LED_Pin, GPIO_PIN_RESET);
 
   /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(red_LED_GPIO_Port, red_LED_Pin, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(GPIOB, red_LED_Pin|buzzer_Pin, GPIO_PIN_RESET);
 
-  /*Configure GPIO pin : Register_Data_Pin */
-  GPIO_InitStruct.Pin = Register_Data_Pin;
+  /*Configure GPIO pins : Register_Data_Pin toggle_password_Pin */
+  GPIO_InitStruct.Pin = Register_Data_Pin|toggle_password_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_IT_RISING;
   GPIO_InitStruct.Pull = GPIO_PULLDOWN;
-  HAL_GPIO_Init(Register_Data_GPIO_Port, &GPIO_InitStruct);
+  HAL_GPIO_Init(GPIOC, &GPIO_InitStruct);
 
   /*Configure GPIO pin : blue_LED_Pin */
   GPIO_InitStruct.Pin = blue_LED_Pin;
@@ -558,25 +565,26 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
   HAL_GPIO_Init(blue_LED_GPIO_Port, &GPIO_InitStruct);
 
-  /*Configure GPIO pins : green_LED_Pin yellow_LED_Pin Board_LED_Pin white_LED_Pin
-                           buzzer_Pin */
-  GPIO_InitStruct.Pin = green_LED_Pin|yellow_LED_Pin|Board_LED_Pin|white_LED_Pin
-                          |buzzer_Pin;
+  /*Configure GPIO pins : green_LED_Pin yellow_LED_Pin Board_LED_Pin white_LED_Pin */
+  GPIO_InitStruct.Pin = green_LED_Pin|yellow_LED_Pin|Board_LED_Pin|white_LED_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
   HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
 
-  /*Configure GPIO pin : red_LED_Pin */
-  GPIO_InitStruct.Pin = red_LED_Pin;
+  /*Configure GPIO pins : red_LED_Pin buzzer_Pin */
+  GPIO_InitStruct.Pin = red_LED_Pin|buzzer_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
-  HAL_GPIO_Init(red_LED_GPIO_Port, &GPIO_InitStruct);
+  HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
 
   /* EXTI interrupt init*/
   HAL_NVIC_SetPriority(EXTI0_IRQn, 0, 0);
   HAL_NVIC_EnableIRQ(EXTI0_IRQn);
+
+  HAL_NVIC_SetPriority(EXTI9_5_IRQn, 0, 0);
+  HAL_NVIC_EnableIRQ(EXTI9_5_IRQn);
 
   /* USER CODE BEGIN MX_GPIO_Init_2 */
 
@@ -592,11 +600,22 @@ void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin){
 	if (GPIO_Pin == Register_Data_Pin){
 
 		// only count this one if it has been more than 100 ms since the last one
-		if (timeSinceLastButton > 200){
+		if (timeSinceLastButton > 250){
 
 			buttonPressed = 1;
 
 			// update time
+			lastButtonPressTime = timeRightNow;
+		}
+	}else if(GPIO_Pin == toggle_password_Pin){
+		if (timeSinceLastButton > 500){
+			if (show_password){
+				show_password = false;
+				load_password = true;
+			}else{
+				show_password = true;
+				load_password = true;
+			}
 			lastButtonPressTime = timeRightNow;
 		}
 	}
@@ -643,6 +662,7 @@ void Decode_Print(uint8_t key)
 
 void Locked_Protocol(){
 
+	HAL_GPIO_WritePin(red_LED_GPIO_Port, red_LED_Pin, 0);
 	HAL_GPIO_WritePin(yellow_LED_GPIO_Port, yellow_LED_Pin, 0);
 	HAL_GPIO_WritePin(green_LED_GPIO_Port, green_LED_Pin, 0);
 	HAL_GPIO_WritePin(blue_LED_GPIO_Port, blue_LED_Pin, 1);
@@ -661,6 +681,7 @@ void Locked_Protocol(){
 
 void Unlocked_Protocol(){
 
+	HAL_GPIO_WritePin(red_LED_GPIO_Port, red_LED_Pin, 0);
 	HAL_GPIO_WritePin(buzzer_GPIO_Port, buzzer_Pin, 0);
 	HAL_GPIO_WritePin(yellow_LED_GPIO_Port, yellow_LED_Pin, 0);
 	HAL_GPIO_WritePin(blue_LED_GPIO_Port, blue_LED_Pin, 0);
@@ -681,8 +702,8 @@ void LED_Blink(GPIO_TypeDef* GPIOx, uint16_t GPIO_Pin, uint32_t time){
 	if ((timeRightNow - lastLedBlink) > time){
 		HAL_GPIO_TogglePin(GPIOx, GPIO_Pin); // Makes the red alarm LED blink
 		lastLedBlink = timeRightNow;
+		blinks++;
 	}
-
 }
 
 void Lockdown_Protocol(){
@@ -727,56 +748,114 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart){
 		}else if (buffer_position == 0){
 			// Ignore extra \r or \n on an empty buffer
 		}else if (awaiting_admin == true){
-			if (buffer_position == 5){
-				bool all_digits = true;
-				for (int i = 0; i < 5; i++){
-					if (from_putty[i] < '0' || from_putty[i] > '9'){
-						all_digits = false;
-						break;
-					}
-				}
-
-				if (!all_digits){
-					strncpy((char*)to_putty, "Invalid Password (parameters: 5 digits.)\n\r", MAX_MESSAGE_SIZE);
-				} else {
+			if (strcmp((char*)from_putty, "EXIT") == 0){
+				awaiting_admin = false;
+			}else if (reset_password_a){
+				if (buffer_position == 5){
+					bool all_digits = true;
 					for (int i = 0; i < 5; i++){
-						current_password[i] = from_putty[i] - '0';
+						if (from_putty[i] < '1' || from_putty[i] > '9'){
+							all_digits = false;
+							break;
+						}
 					}
-					awaiting_admin = false;
-					strncpy((char*)to_putty, "Password Successfully Changed \n\r", MAX_MESSAGE_SIZE);
-				}
-			}
-			else{
-				strncpy((char*)to_putty, "Invalid Password (parameters: 5 positive digits.)\n\r", MAX_MESSAGE_SIZE);
-			}
 
-			HAL_UART_Transmit(&huart2, to_putty, strlen((char*)to_putty), UART_DELAY);
-			memset(to_putty, 0, sizeof(to_putty));
-			memset((void*)from_putty, 0, sizeof(from_putty));
-			buffer_position = 0;
-		}
-		else{
+					if (!all_digits){
+						strncpy((char*)to_putty, "Invalid Password (parameters: 5 positive digits.)\n\r", MAX_MESSAGE_SIZE);
+					} else {
+						for (int i = 0; i < 5; i++){
+							current_password[i] = from_putty[i] - '0';
+						}
+						awaiting_admin = false;
+						reset_password_a = false;
+						changed = true;
+						strncpy((char*)to_putty, "Password Successfully Changed \n\r\n\r", MAX_MESSAGE_SIZE);
+					}
+				}else{
+					strncpy((char*)to_putty, "Invalid Password (parameters: 5 positive digits.)\n\r", MAX_MESSAGE_SIZE);
+				}
+
+				HAL_UART_Transmit(&huart2, to_putty, strlen((char*)to_putty), UART_DELAY);
+				memset(to_putty, 0, sizeof(to_putty));
+				memset((void*)from_putty, 0, sizeof(from_putty));
+				buffer_position = 0;
+			}else if(change_attempts){
+				if (buffer_position == 1){
+					bool all_digits = true;
+					if (from_putty[0] < '1' || from_putty[0] > '9'){
+						all_digits = false;
+					}
+
+					if (!all_digits){
+						strncpy((char*)to_putty, "Invalid Entry (Attempt Parameters: 1 positive digit.)\n\r", MAX_MESSAGE_SIZE);
+					} else {
+						allowed_attempts = from_putty[0] - '0';
+						blinks = allowed_attempts;
+						awaiting_admin = false;
+						strncpy((char*)to_putty, "Allowed Attempts Successfully Changed \n\r\n\r", MAX_MESSAGE_SIZE);
+					}
+				}
+				else{
+					strncpy((char*)to_putty, "Invalid Entry (Attempt Parameters: 1 positive digit.)\n\r", MAX_MESSAGE_SIZE);
+				}
+
+				HAL_UART_Transmit(&huart2, to_putty, strlen((char*)to_putty), UART_DELAY);
+				memset(to_putty, 0, sizeof(to_putty));
+				memset((void*)from_putty, 0, sizeof(from_putty));
+				buffer_position = 0;
+			}
+		}else{
 			if (strcmp((char*)from_putty, "OVERRIDE") == 0){
 				override = true;
-				strncpy((char*)to_putty, "Lockdown Protocol Overridden \n\r", MAX_MESSAGE_SIZE);
-			}else if(strcmp((char*)from_putty, "HIDE_PASSWORD") == 0){
+				strncpy((char*)to_putty, "Lockdown Protocol Overridden \n\r\n\r", MAX_MESSAGE_SIZE);
+			}else if(strcmp((char*)from_putty, "HIDE_PW") == 0){
 				show_password = false;
 				load_password = true;
-				strncpy((char*)to_putty, "Password Hidden \n\r", MAX_MESSAGE_SIZE);
-			}else if(strcmp((char*)from_putty, "SHOW_PASSWORD") == 0){
+				strncpy((char*)to_putty, "Password Hidden \n\r\n\r", MAX_MESSAGE_SIZE);
+			}else if(strcmp((char*)from_putty, "SHOW_PW") == 0){
 				show_password = true;
 				load_password = true;
-				strncpy((char*)to_putty, "Password Shown \n\r", MAX_MESSAGE_SIZE);
-			}else if(strcmp((char*)from_putty, "RESET_PASSWORD_U") == 0){
+				strncpy((char*)to_putty, "Password Shown \n\r\n\r", MAX_MESSAGE_SIZE);
+			}else if(strcmp((char*)from_putty, "RST_PWU") == 0){
 				changed = true;
-				reset_password = true;
-				strncpy((char*)to_putty, "Reset Password. Awaiting User Password \n\r", MAX_MESSAGE_SIZE);
-			}else if(strcmp((char*)from_putty, "RESET_PASSWORD_A") == 0){
+				reset_password_u = true;
+				strncpy((char*)to_putty, "Reset Password. Awaiting User Password \n\r\n\r", MAX_MESSAGE_SIZE);
+			}else if(strcmp((char*)from_putty, "RST_PWA") == 0){
 				awaiting_admin = true;
 				changed = true;
-				strncpy((char*)to_putty, "Reset Password. Awaiting Admin Password: \n\r", MAX_MESSAGE_SIZE);
+				reset_password_a = true;
+				strncpy((char*)to_putty, "Reset Password. Awaiting Admin Password: ", MAX_MESSAGE_SIZE);
+			}else if(strcmp((char*)from_putty, "ATTEMPTS") == 0){
+				awaiting_admin = true;
+				change_attempts = true;
+				strncpy((char*)to_putty, "Change Attempts Allowed. Awaiting Number: ", MAX_MESSAGE_SIZE);
+			}else if(strcmp((char*)from_putty, "HELP") == 0){
+				strncpy((char*)to_putty, "OVERRIDE -> Overrides Lockdown \n\r"
+										 "HIDE_PW --> Hides Entered Digits \n\r", MAX_MESSAGE_SIZE);
+				HAL_UART_Transmit(&huart2, to_putty, strlen((char*)to_putty), UART_DELAY);
+				memset(to_putty, 0, sizeof(to_putty));
+
+				strncpy((char*)to_putty, "SHOW_PW --> Shows Entered Digits \n\r"
+										 "RST_PWU --> Allows User to Change Password \n\r", MAX_MESSAGE_SIZE);
+				HAL_UART_Transmit(&huart2, to_putty, strlen((char*)to_putty), UART_DELAY);
+				memset(to_putty, 0, sizeof(to_putty));
+
+				strncpy((char*)to_putty, "RST_PWA --> Allows Admin to Change Password \n\r"
+										 "ATTEMPTS -> Allows Admin to Change Attempt Amount \n\r", MAX_MESSAGE_SIZE);
+				HAL_UART_Transmit(&huart2, to_putty, strlen((char*)to_putty), UART_DELAY);
+				memset(to_putty, 0, sizeof(to_putty));
+
+				strncpy((char*)to_putty, "EXIT -----> Cancels 'awaiting_admin' \n\r\n\r", MAX_MESSAGE_SIZE);
+			}else if(strcmp((char*)from_putty, "GET_PASSWORD") == 0){
+				strncpy((char*)to_putty, "Current Password Is: ", MAX_MESSAGE_SIZE);
+				for (int i = 0; i < 5; i++){
+				    to_putty[21 + i] = current_password[i] + '0';
+				}
+				to_putty[26] = '\r';
+				to_putty[27] = '\n';
+				to_putty[28] = '\0';
 			}else{
-				strncpy((char*)to_putty, "Task Unrecognized \n\r", MAX_MESSAGE_SIZE);
+				strncpy((char*)to_putty, "Task Unrecognized \n\r\n\r", MAX_MESSAGE_SIZE);
 			}
 
 			HAL_UART_Transmit(&huart2, to_putty, strlen((char*)to_putty), UART_DELAY);
