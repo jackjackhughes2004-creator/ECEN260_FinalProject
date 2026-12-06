@@ -244,6 +244,9 @@ int main(void)
 		  Lockdown_Overriden();
 	  }
 	  if (update){
+		  if (locked && (HAL_GPIO_ReadPin(reed_switch_GPIO_Port, reed_switch_Pin)) && !lockdown){
+			  Lockdown_Protocol();
+		  }
 		  CharLCD_Set_Cursor(1,15); // Set cursor to row 1, column 0
 		  Decode_Print(potentiometer_decode());
 		  update = false;
@@ -578,6 +581,12 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
   HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
+
+  /*Configure GPIO pin : reed_switch_Pin */
+  GPIO_InitStruct.Pin = reed_switch_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
+  GPIO_InitStruct.Pull = GPIO_PULLUP;
+  HAL_GPIO_Init(reed_switch_GPIO_Port, &GPIO_InitStruct);
 
   /* EXTI interrupt init*/
   HAL_NVIC_SetPriority(EXTI0_IRQn, 0, 0);

@@ -75,6 +75,8 @@ void Error_Handler(void);
 #define toggle_password_EXTI_IRQn EXTI9_5_IRQn
 #define white_LED_Pin GPIO_PIN_8
 #define white_LED_GPIO_Port GPIOA
+#define reed_switch_Pin GPIO_PIN_9
+#define reed_switch_GPIO_Port GPIOA
 #define TMS_Pin GPIO_PIN_13
 #define TMS_GPIO_Port GPIOA
 #define TCK_Pin GPIO_PIN_14
