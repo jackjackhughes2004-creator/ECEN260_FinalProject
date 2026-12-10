@@ -180,20 +180,20 @@ int main(void)
 	  // Checks if variable "buttonPressed" was changed by the register data interrupt in "HAL_GPIO_EXTI_Callback" function
 	  if (buttonPressed){
 		  buttonPressed = 0; // Reset "buttonPressed" for next interrupt
+		  int potentiometer_number = potentiometer_decode(); // Set variable after button press to avoid a changing number
 
 		  // Checks if the user is typing a "0" in case a mistake was entered.
-		  if (potentiometer_decode() == 0){
+		  if (potentiometer_number == 0){
 			  set_system = true; // Changes bool checked later in the while loop to set up system again
 
 		  // If any other number was entered, does following logic
 		  }else{
 
-			  // Depending on the variable "show_password"'s status replaces numbers with astrics
+			  // Depending on the variable "show_password"'s status shows astrics instead of numbers
 			  // Checks if "show_password" is on and shows password being typed
 			  if(show_password){
 				  CharLCD_Set_Cursor(1,9+password_index); // Cursor to row 1 and column 9 or more depending on password_index
-				  Decode_Print(potentiometer_decode()); // Display number entered in cursor spot
-
+				  Decode_Print(potentiometer_number); // Display number entered in cursor spot
 			  // If show_password isn't on this hides the password being typed
 			  }else{
 				  CharLCD_Set_Cursor(1,9+password_index); // Cursor to row 1 and column 9 or more depending on password_index
@@ -202,7 +202,7 @@ int main(void)
 
 			  // Checks if numbers entered is under 5
 			  if (password_index < 5){
-				  temporary_password[password_index++] = potentiometer_decode(); // Adds chosen number to temporary_password
+				  temporary_password[password_index++] = potentiometer_number; // Adds chosen number to temporary_password
 			  }
 
 			  // Checks if numbers entered is over or equal to 5
@@ -308,6 +308,7 @@ int main(void)
 			  CharLCD_Set_Cursor(0,7); // Set cursor to row 0, column 7
 			  current_password[0] = 0; // Makes the first digit of current_password a 0 temporarily which is non-enterable
 			  CharLCD_Write_String("UNSET   "); // Displays "UNSET" LCD indicating that there is currently no password
+			  HAL_GPIO_WritePin(yellow_LED_GPIO_Port, yellow_LED_Pin, 0);
 		  }
 		  LED_Blink(white_LED_GPIO_Port, white_LED_Pin, 500); // Blinks white LED until new password is chosen
 
@@ -319,6 +320,7 @@ int main(void)
     		  HAL_GPIO_WritePin(white_LED_GPIO_Port, white_LED_Pin, 1); // Makes the white LED turn on and stay on
     		  CharLCD_Set_Cursor(0,7); // Set cursor to row 0, column 7
     		  CharLCD_Write_String("SET     "); // Displays "SET" on LCD to indicate that the password exsists (address above)
+    		  HAL_GPIO_WritePin(yellow_LED_GPIO_Port, yellow_LED_Pin, 0);
 		  }
 	  }
 
